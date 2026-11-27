@@ -34,7 +34,9 @@ func (Feature) Run(ctx context.Context, runtime feature.Runtime) error {
 	}
 
 	for {
-		action, err := Select()
+		status := platform.ReadServiceStatus(ctx)
+		proxy, proxyErr := platform.ReadProxyEnvironmentStatus()
+		action, err := Select(status, proxy, proxyErr)
 		if err != nil {
 			return err
 		}

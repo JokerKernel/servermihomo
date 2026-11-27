@@ -6,7 +6,10 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+	"time"
 )
 
 const serviceContent = `[Unit]
@@ -30,6 +33,37 @@ LimitNOFILE=51200
 [Install]
 WantedBy=multi-user.target
 `
+
+type ServiceStatus struct {
+	Unit        string
+	LoadState   string
+	ActiveState string
+	Startup     string
+}
+
+func ReadServiceStatus(ctx context.Context) ServiceStatus {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
+	status := ServiceStatus{Unit: serviceName}
+	output, err := exec.CommandContext(ctx, "systemctl", "show",
+		"--property=LoadState,ActiveState,UnitFileState", serviceName).Output()
+	for _, line := range strings.Split(string(output), "\n") {
+		key, value, _ := strings.Cut(line, "=")
+		switch key {
+		case "LoadState":
+			status.LoadState = value
+		case "ActiveState":
+			status.ActiveState = value
+		case "UnitFileState":
+			status.Startup = value
+		}
+	}
+	if err != nil && status.LoadState != "not-found" {
+		return ServiceStatus{Unit: serviceName}
+	}
+	return status
+}
 
 func (m *linuxManager) InstallService(ctx context.Context) error {
 	if _, err := os.Stat(installedBinary); err != nil {

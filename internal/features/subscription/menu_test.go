@@ -11,6 +11,7 @@ import (
 )
 
 func TestSelectWithoutSubscriptionsOnlyAllowsCreateAndReturn(t *testing.T) {
+	store := mihomo.Store{BaseDir: t.TempDir()}
 	tests := []struct {
 		name  string
 		input string
@@ -24,7 +25,7 @@ func TestSelectWithoutSubscriptionsOnlyAllowsCreateAndReturn(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			withInput(t, tt.input)
 
-			action, err := Select(nil)
+			action, err := Select(store, nil)
 			if err != nil {
 				t.Fatalf("Select() error = %v", err)
 			}
@@ -36,7 +37,7 @@ func TestSelectWithoutSubscriptionsOnlyAllowsCreateAndReturn(t *testing.T) {
 
 	withInput(t, "2\n0\n")
 	output := captureStdout(t, func() {
-		action, err := Select(nil)
+		action, err := Select(store, nil)
 		if err != nil {
 			t.Fatalf("Select() error = %v", err)
 		}
@@ -44,8 +45,10 @@ func TestSelectWithoutSubscriptionsOnlyAllowsCreateAndReturn(t *testing.T) {
 			t.Fatalf("action = %d, want ActionReturn", action)
 		}
 	})
-	if !strings.Contains(output, "无效选择，请输入 0 到 1 之间的数字。") {
-		t.Fatalf("output should reject unavailable existing-subscription actions:\n%s", output)
+	for _, want := range []string{"无效选择，请输入 0 到 1 之间的数字。", "订阅数量", "不存在", store.ProfilesDir(), store.FinalConfigPath()} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("output missing %q:\n%s", want, output)
+		}
 	}
 }
 
@@ -66,7 +69,7 @@ func TestSelectWithSubscriptionsMapping(t *testing.T) {
 		t.Run(strings.TrimSpace(tt.input), func(t *testing.T) {
 			withInput(t, tt.input)
 
-			action, err := Select([]string{"测试订阅（subscription.yaml）"})
+			action, err := Select(mihomo.Store{BaseDir: t.TempDir()}, []string{"测试订阅（subscription.yaml）"})
 			if err != nil {
 				t.Fatalf("Select() error = %v", err)
 			}

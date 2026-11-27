@@ -3,8 +3,10 @@ package subscription
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
+	"snailproxy/internal/domain/mihomo"
 	"snailproxy/internal/terminal"
 )
 
@@ -21,7 +23,7 @@ const (
 	ActionApply
 )
 
-func Select(labels []string) (Action, error) {
+func Select(store mihomo.Store, labels []string) (Action, error) {
 	options := []terminal.MenuOption[Action]{
 		{Number: 1, Label: "新增订阅", Description: "下载并保存新的 Clash 订阅", Value: ActionCreate},
 	}
@@ -36,9 +38,24 @@ func Select(labels []string) (Action, error) {
 	options = append(options, terminal.MenuOption[Action]{Number: 0, Label: "返回", Value: ActionReturn})
 
 	return terminal.Select("订阅管理", 0, options, func() {
-		rows := [][2]string{{"数量", fmt.Sprint(len(labels))}}
+		configPath := store.FinalConfigPath()
+		configStatus := "无法读取"
+		if info, err := os.Stat(configPath); os.IsNotExist(err) {
+			configStatus = "不存在"
+		} else if err == nil && info.Mode().IsRegular() {
+			configStatus = "已存在"
+		}
+		rows := [][2]string{
+			{"订阅数量", fmt.Sprint(len(labels))},
+			{"保存目录", store.ProfilesDir()},
+			{"当前配置", configStatus},
+			{"配置文件", configPath},
+		}
+		if len(labels) == 0 {
+			rows = append(rows, [2]string{"订阅列表", "无"})
+		}
 		for i, label := range labels {
-			rows = append(rows, [2]string{fmt.Sprint(i + 1), label})
+			rows = append(rows, [2]string{fmt.Sprintf("订阅 %d", i+1), label})
 		}
 		terminal.Card("当前订阅", rows)
 	})

@@ -38,6 +38,39 @@ type systemUser struct {
 	GID     string
 }
 
+type ProxyEnvironmentStatus struct {
+	Path    string
+	Managed bool
+}
+
+func ReadProxyEnvironmentStatus() (ProxyEnvironmentStatus, error) {
+	target, err := currentProxyEnvironmentTarget()
+	if err != nil {
+		return ProxyEnvironmentStatus{}, err
+	}
+	status := ProxyEnvironmentStatus{Path: target.Path}
+	info, err := os.Stat(target.Path)
+	if os.IsNotExist(err) {
+		return status, nil
+	}
+	if err != nil {
+		return status, err
+	}
+	if !info.Mode().IsRegular() {
+		return status, fmt.Errorf("%s 不是普通文件", target.Path)
+	}
+	data, err := os.ReadFile(target.Path)
+	if os.IsNotExist(err) {
+		return status, nil
+	}
+	if err != nil {
+		return status, err
+	}
+	_, block, found := strings.Cut(string(data), proxyEnvironmentBlockBegin)
+	status.Managed = found && strings.Contains(block, proxyEnvironmentBlockEnd)
+	return status, nil
+}
+
 func (m *linuxManager) WriteProxyEnvironment(ctx context.Context) error {
 	settings := detectMihomoProxySettings()
 	target, err := currentProxyEnvironmentTarget()

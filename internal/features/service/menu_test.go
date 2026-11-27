@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"snailproxy/internal/infra/platform"
 	"snailproxy/internal/terminal"
 )
 
@@ -24,7 +25,11 @@ func TestSelectMapping(t *testing.T) {
 		t.Run(strings.TrimSpace(tt.input), func(t *testing.T) {
 			withInput(t, tt.input)
 
-			action, err := Select()
+			action, err := Select(
+				platform.ServiceStatus{Unit: "mihomo.service", LoadState: "loaded", ActiveState: "active", Startup: "enabled"},
+				platform.ProxyEnvironmentStatus{Path: "/home/example/.bashrc", Managed: true},
+				nil,
+			)
 			if err != nil {
 				t.Fatalf("Select() error = %v", err)
 			}

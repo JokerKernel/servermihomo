@@ -38,7 +38,7 @@ func (Feature) Run(ctx context.Context, runtime feature.Runtime) error {
 			return err
 		}
 
-		action, err := Select(subscriptionLabels(subscriptions))
+		action, err := Select(store, subscriptionLabels(subscriptions))
 		if err != nil {
 			return err
 		}

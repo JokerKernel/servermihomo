@@ -61,10 +61,14 @@ func Card(title string, rows [][2]string) {
 	for _, row := range rows {
 		label, value := row[0], row[1]
 		switch value {
-		case "未内置", "未安装", "无":
+		case "未内置", "未安装", "无", "未启用", "未写入", "不存在", "不适用":
 			value = paint(gray, value)
-		case "无法读取":
+		case "无法读取", "已失败":
 			value = paint(boldRed, value)
+		case "运行中", "已启用", "已写入":
+			value = paint(orange, value)
+		case "已停止", "已屏蔽":
+			value = paint(boldYellow, value)
 		default:
 			if label == "版本号" {
 				value = paint(white, value)

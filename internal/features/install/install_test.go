@@ -1,8 +1,12 @@
 package install
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -52,6 +56,65 @@ func TestInstallBundledMihomoBinaryKeepsExistingBinaryWhenPackageMissing(t *test
 	}
 	if installedPath != "" {
 		t.Fatalf("installedPath = %q, want empty because existing binary was kept", installedPath)
+	}
+}
+
+func TestLocalInstallDefaultsToKeepingExistingInstallation(t *testing.T) {
+	store := mihomo.Store{BaseDir: t.TempDir()}
+	binaryPath := filepath.Join(store.BaseDir, mihomoBinaryName())
+	if err := os.WriteFile(binaryPath, []byte("existing"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	withInput(t, "\n")
+
+	output := captureStdout(t, func() {
+		err := runInstallAction(context.Background(), stubRuntime{store: store}, ActionLocal)
+		if !errors.Is(err, errReturnToInstallMenu) {
+			t.Fatalf("runInstallAction() error = %v, want errReturnToInstallMenu", err)
+		}
+	})
+	for _, want := range []string{binaryPath, "是否覆盖安装? [y/N]", "已取消本地安装"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("output = %q, want it to contain %q", output, want)
+		}
+	}
+	if _, err := os.Stat(store.ProfilesDir()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("profiles directory should not be created, stat error = %v", err)
+	}
+	binary, err := os.ReadFile(binaryPath)
+	if err != nil || string(binary) != "existing" {
+		t.Fatalf("existing binary changed: contents = %q, error = %v", binary, err)
+	}
+}
+
+func TestInstallBundledMihomoBinaryDisplaysPackageSHA256(t *testing.T) {
+	baseDir := t.TempDir()
+	packageName := strings.Replace(bundledMihomoPackagePattern(), "*", "1.0.0", 1)
+	packagePath := filepath.Join(baseDir, "packages", packageName)
+	if err := os.MkdirAll(filepath.Dir(packagePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	if _, err := writer.Write([]byte("mihomo binary")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(packagePath, compressed.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	output := captureStdout(t, func() {
+		if _, err := installBundledMihomoBinary(baseDir, false); err != nil {
+			t.Fatalf("installBundledMihomoBinary() error = %v", err)
+		}
+	})
+	want := fmt.Sprintf("本地安装包 SHA-256: %x  %s", sha256.Sum256(compressed.Bytes()), packageName)
+	if !strings.Contains(output, want) {
+		t.Fatalf("output = %q, want it to contain %q", output, want)
 	}
 }
 
@@ -259,6 +322,7 @@ func captureStdout(t *testing.T, fn func()) string {
 }
 
 type stubRuntime struct {
+	store      mihomo.Store
 	manager    platform.Manager
 	managerErr error
 }
@@ -267,8 +331,8 @@ func (stubRuntime) Terminal() terminal.Terminal {
 	return nil
 }
 
-func (stubRuntime) NewMihomoStore() mihomo.Store {
-	return mihomo.Store{}
+func (r stubRuntime) NewMihomoStore() mihomo.Store {
+	return r.store
 }
 
 func (r stubRuntime) NewPlatformManager() (platform.Manager, error) {

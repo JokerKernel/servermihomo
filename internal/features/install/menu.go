@@ -69,8 +69,3 @@ func ConfirmOverwriteInstall(path string) (bool, error) {
 	fmt.Printf("安装目录中已存在程序文件: %s\n", path)
 	return terminal.ConfirmNoDefault("是否覆盖安装? [y/N]: ")
 }
-
-func ConfirmOverwriteLocalInstall(targetDir string) (bool, error) {
-	fmt.Printf("本地安装目录: %s\n", targetDir)
-	return terminal.ConfirmNoDefault("遇到同名文件时是否覆盖安装? [y/N]: ")
-}

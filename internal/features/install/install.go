@@ -240,12 +240,22 @@ func installMihomoService(ctx context.Context, runtime feature.Runtime) error {
 
 func localInstall(runtime feature.Runtime) error {
 	store := runtime.NewMihomoStore()
-	if err := store.EnsureDirs(); err != nil {
-		return err
+	fmt.Printf("本地安装目录: %s\n", store.BaseDir)
+
+	binaryPath := filepath.Join(store.BaseDir, mihomoBinaryName())
+	overwrite := fileExists(binaryPath)
+	if overwrite {
+		confirmed, err := ConfirmOverwriteInstall(binaryPath)
+		if err != nil {
+			return err
+		}
+		if !confirmed {
+			terminal.Info("已取消本地安装，保留现有 mihomo。")
+			return errReturnToInstallMenu
+		}
 	}
 
-	overwrite, err := ConfirmOverwriteLocalInstall(store.BaseDir)
-	if err != nil {
+	if err := store.EnsureDirs(); err != nil {
 		return err
 	}
 
@@ -269,12 +279,12 @@ func localInstall(runtime feature.Runtime) error {
 		}
 	}
 
-	binaryPath, err := installBundledMihomoBinary(store.BaseDir, overwrite)
+	installedPath, err := installBundledMihomoBinary(store.BaseDir, overwrite)
 	if err != nil {
 		return err
 	}
-	if binaryPath != "" {
-		fmt.Printf("mihomo 程序文件已安装到: %s\n", binaryPath)
+	if installedPath != "" {
+		fmt.Printf("mihomo 程序文件已安装到: %s\n", installedPath)
 	}
 	return nil
 }
@@ -296,13 +306,20 @@ func installBundledMihomoBinary(baseDir string, overwrite bool) (string, error) 
 		}
 		return "", err
 	}
-	binaryPath, err := archive.ExtractMihomoBinary(packagePath, filepath.Base(packagePath), baseDir)
+	packageName := filepath.Base(packagePath)
+	packageSHA256, err := downloader.FileSHA256(packagePath)
+	if err != nil {
+		return "", fmt.Errorf("计算本地 mihomo 安装包 %s 的 SHA-256 失败: %w", packageName, err)
+	}
+
+	binaryPath, err := archive.ExtractMihomoBinary(packagePath, packageName, baseDir)
 	if err != nil {
 		return "", fmt.Errorf("解压内置 mihomo 安装包失败: %w", err)
 	}
 	if err := os.Chmod(binaryPath, 0o770); err != nil {
 		return "", fmt.Errorf("设置 mihomo 程序权限失败: %w", err)
 	}
+	fmt.Printf("本地安装包 SHA-256: %s  %s\n", packageSHA256, packageName)
 	return binaryPath, nil
 }
 

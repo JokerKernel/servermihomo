@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"runtime"
 	"strings"
+	"sync"
 
 	"snailproxy/internal/assets"
 	"snailproxy/internal/infra/github"
@@ -30,26 +31,34 @@ func Select() (Action, error) {
 	}, printBundledMihomoCard)
 }
 
+var bundledMihomoCardRows = sync.OnceValue(loadBundledMihomoCardRows)
+
 func printBundledMihomoCard() {
-	title := "内置 mihomo"
+	terminal.Card("内置 mihomo", bundledMihomoCardRows())
+}
+
+func loadBundledMihomoCardRows() [][2]string {
 	rows := [][2]string{{"架构", "linux/" + runtime.GOARCH}}
 	pattern := bundledMihomoPackagePattern()
 	pkg, err := assets.BundledMihomoPackage(pattern)
 	if errors.Is(err, fs.ErrNotExist) {
-		terminal.Card(title, append(rows, [2]string{"安装包", "未内置"}))
-		return
+		return append(rows, [2]string{"安装包", "未内置"})
 	}
 	if err != nil {
-		terminal.Card(title, append(rows, [2]string{"安装包", "无法读取"}))
-		return
+		return append(rows, [2]string{"安装包", "无法读取"})
 	}
 
 	prefix, suffix, _ := strings.Cut(pattern, "*")
-	version := strings.TrimSuffix(strings.TrimPrefix(pkg.Name(), prefix), suffix)
+	version := strings.TrimSuffix(strings.TrimPrefix(pkg.Name, prefix), suffix)
 	if strings.HasSuffix(prefix, "-v") {
 		version = "v" + version
 	}
-	terminal.Card(title, append(rows, [2]string{"版本号", version}, [2]string{"安装包", pkg.Name()}, [2]string{"大小", formatAssetSize(pkg.Size())}))
+	return append(rows,
+		[2]string{"版本号", version},
+		[2]string{"安装包", pkg.Name},
+		[2]string{"大小", formatAssetSize(pkg.Size)},
+		[2]string{"SHA-256", pkg.SHA256},
+	)
 }
 
 func SelectAsset(assets []github.Asset) (github.Asset, error) {

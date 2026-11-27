@@ -2,7 +2,7 @@
 
 set -eu
 
-REPOSITORY="JokerKernel/ServerMihomo"
+REPOSITORY="JokerKernel/servermihomo"
 INSTALL_DIR="${SERVERMIHOMO_INSTALL_DIR:-/usr/local/sbin}"
 BINARY_NAME="${SERVERMIHOMO_BINARY_NAME:-mihomo}"
 RELEASE="${SERVERMIHOMO_VERSION:-latest}"

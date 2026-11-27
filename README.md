@@ -27,10 +27,10 @@ snailproxy 是一个轻量级命令行安装工具，用于下载最新的 mihom
 curl -fsSL https://raw.githubusercontent.com/JokerKernel/servermihomo/main/scripts/install.sh | sudo sh
 ```
 
-安装指定版本时，将 `v0.0.7` 换成所需的发布标签。
+安装指定版本时，将 `v0.0.1` 换成所需的发布标签。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/JokerKernel/servermihomo/main/scripts/install.sh | sudo sh -s -- v0.0.7
+curl -fsSL https://raw.githubusercontent.com/JokerKernel/servermihomo/main/scripts/install.sh | sudo sh -s -- v0.0.1
 ```
 
 系统没有 curl 时：
@@ -42,7 +42,7 @@ wget -qO- https://raw.githubusercontent.com/JokerKernel/servermihomo/main/script
 也可以下载脚本后安装指定版本：
 
 ```bash
-sudo sh scripts/install.sh v0.0.7
+sudo sh scripts/install.sh v0.0.1
 ```
 
 脚本会同时处理首次安装、版本更新和同版本文件损坏修复。安装完成后运行：

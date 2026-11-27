@@ -64,8 +64,9 @@ func (Feature) Order() int {
 }
 
 func (Feature) Run(ctx context.Context, runtime feature.Runtime) error {
+	binaryPath := filepath.Join(runtime.NewMihomoStore().BaseDir, mihomoBinaryName())
 	for {
-		action, err := Select()
+		action, err := Select(ctx, binaryPath)
 		if err != nil {
 			return err
 		}
@@ -227,19 +228,30 @@ func installMihomoService(ctx context.Context, runtime feature.Runtime) error {
 
 func localInstall(runtime feature.Runtime) error {
 	store := runtime.NewMihomoStore()
+	pkg, packageErr := bundledMihomoPackage()
+	printBundledMihomoCard(pkg, packageErr)
 	fmt.Printf("本地安装目录: %s\n", store.BaseDir)
 
 	binaryPath := filepath.Join(store.BaseDir, mihomoBinaryName())
 	overwrite := fileExists(binaryPath)
+	prompt := "是否安装内置 mihomo？回车取消。"
 	if overwrite {
-		confirmed, err := ConfirmOverwriteInstall(binaryPath)
-		if err != nil {
-			return err
-		}
-		if !confirmed {
-			terminal.Info("已取消本地安装，保留现有 mihomo。")
-			return errReturnToInstallMenu
-		}
+		fmt.Printf("安装目录中已存在程序文件: %s\n", binaryPath)
+		prompt = "是否覆盖安装？回车取消。"
+	}
+	confirmed, err := terminal.ConfirmNoDefault(prompt)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		terminal.Info("已取消本地安装。")
+		return errReturnToInstallMenu
+	}
+	if errors.Is(packageErr, os.ErrNotExist) {
+		return missingBundledMihomoPackageError{BaseDir: store.BaseDir, Pattern: bundledMihomoPackagePattern()}
+	}
+	if packageErr != nil {
+		return fmt.Errorf("读取内置 mihomo 安装包失败: %w", packageErr)
 	}
 
 	if err := store.EnsureDirs(); err != nil {
@@ -266,7 +278,7 @@ func localInstall(runtime feature.Runtime) error {
 		}
 	}
 
-	installedPath, err := installBundledMihomoBinary(store.BaseDir, overwrite)
+	installedPath, err := installBundledMihomoBinary(store.BaseDir, pkg, overwrite)
 	if err != nil {
 		return err
 	}
@@ -276,27 +288,21 @@ func localInstall(runtime feature.Runtime) error {
 	return nil
 }
 
-func installBundledMihomoBinary(baseDir string, overwrite bool) (string, error) {
+func installBundledMihomoBinary(baseDir string, pkg assets.MihomoPackageInfo, overwrite bool) (string, error) {
 	targetPath := filepath.Join(baseDir, mihomoBinaryName())
 	if fileExists(targetPath) && !overwrite {
 		fmt.Printf("已保留现有 mihomo 程序文件: %s\n", targetPath)
 		return "", nil
 	}
 
-	packagePath, err := bundledMihomoPackagePath(baseDir)
-	if err != nil {
-		var missingPackage missingBundledMihomoPackageError
-		if errors.As(err, &missingPackage) && fileExists(targetPath) {
-			fmt.Printf("缺少当前 Linux 架构的内置 mihomo 安装包，无法覆盖现有程序文件；已保留: %s\n", targetPath)
-			fmt.Printf("提示: %v\n", missingPackage)
-			return "", nil
-		}
-		return "", err
-	}
-	packageName := filepath.Base(packagePath)
+	packageName := pkg.Name
+	packagePath := filepath.Join(baseDir, "packages", packageName)
 	packageSHA256, err := downloader.FileSHA256(packagePath)
 	if err != nil {
 		return "", fmt.Errorf("计算本地 mihomo 安装包 %s 的 SHA-256 失败: %w", packageName, err)
+	}
+	if packageSHA256 != pkg.SHA256 {
+		return "", fmt.Errorf("安装包 %s 的 SHA-256 与内置资源不一致，请移除 %s 后重试", packageName, packagePath)
 	}
 
 	binaryPath, err := archive.ExtractMihomoBinary(packagePath, packageName, baseDir)
@@ -308,21 +314,6 @@ func installBundledMihomoBinary(baseDir string, overwrite bool) (string, error) 
 	}
 	fmt.Printf("本地安装包 SHA-256: %s  %s\n", packageSHA256, packageName)
 	return binaryPath, nil
-}
-
-func bundledMihomoPackagePath(baseDir string) (string, error) {
-	pattern := filepath.Join(baseDir, "packages", bundledMihomoPackagePattern())
-	matches, err := filepath.Glob(pattern)
-	if err != nil {
-		return "", err
-	}
-	if len(matches) == 0 {
-		return "", missingBundledMihomoPackageError{
-			BaseDir: baseDir,
-			Pattern: bundledMihomoPackagePattern(),
-		}
-	}
-	return matches[0], nil
 }
 
 func bundledMihomoPackagePattern() string {

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"snailproxy/internal/assets"
 	"snailproxy/internal/domain/mihomo"
 	"snailproxy/internal/infra/downloader"
 	"snailproxy/internal/infra/github"
@@ -20,42 +21,46 @@ import (
 	"snailproxy/internal/terminal"
 )
 
-func TestBundledMihomoPackagePathMissingPackageErrorIsActionable(t *testing.T) {
-	baseDir := t.TempDir()
-
-	_, err := bundledMihomoPackagePath(baseDir)
-	if err == nil {
-		t.Fatal("bundledMihomoPackagePath() error = nil, want missing package error")
-	}
-
-	var missingPackage missingBundledMihomoPackageError
-	if !errors.As(err, &missingPackage) {
-		t.Fatalf("error = %T, want missingBundledMihomoPackageError", err)
-	}
-	for _, want := range []string{
-		filepath.Join(baseDir, "packages", bundledMihomoPackagePattern()),
-		"go generate ./internal/assets",
-		"安装与更新 -> 在线下载并安装 mihomo",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("missing error should contain %q:\n%v", want, err)
-		}
-	}
-}
-
-func TestInstallBundledMihomoBinaryKeepsExistingBinaryWhenPackageMissing(t *testing.T) {
+func TestLocalInstallKeepsExistingBinaryWhenPackageMissing(t *testing.T) {
 	baseDir := t.TempDir()
 	binaryPath := filepath.Join(baseDir, mihomoBinaryName())
 	if err := os.WriteFile(binaryPath, []byte("existing"), 0o755); err != nil {
 		t.Fatalf("WriteFile(existing binary) error = %v", err)
 	}
 
-	installedPath, err := installBundledMihomoBinary(baseDir, true)
-	if err != nil {
-		t.Fatalf("installBundledMihomoBinary() error = %v", err)
+	loadPackage := bundledMihomoPackage
+	t.Cleanup(func() { bundledMihomoPackage = loadPackage })
+	bundledMihomoPackage = func() (assets.MihomoPackageInfo, error) {
+		return assets.MihomoPackageInfo{}, os.ErrNotExist
 	}
-	if installedPath != "" {
-		t.Fatalf("installedPath = %q, want empty because existing binary was kept", installedPath)
+	withInput(t, "y\n")
+	err := localInstall(stubRuntime{store: mihomo.Store{BaseDir: baseDir}})
+	var missingPackage missingBundledMihomoPackageError
+	if !errors.As(err, &missingPackage) || !strings.Contains(err.Error(), "go generate ./internal/assets") {
+		t.Fatalf("expected actionable missing package error, got %v", err)
+	}
+	binary, err := os.ReadFile(binaryPath)
+	if err != nil || string(binary) != "existing" {
+		t.Fatalf("existing binary changed: contents = %q, error = %v", binary, err)
+	}
+}
+
+func TestFirstLocalInstallWaitsForConfirmation(t *testing.T) {
+	store := mihomo.Store{BaseDir: filepath.Join(t.TempDir(), "mihomo")}
+	withInput(t, "\n")
+	output := captureStdout(t, func() {
+		err := runInstallAction(context.Background(), stubRuntime{store: store}, ActionLocal)
+		if !errors.Is(err, errReturnToInstallMenu) {
+			t.Fatalf("runInstallAction() error = %v, want errReturnToInstallMenu", err)
+		}
+	})
+	card := strings.Index(output, "╭─ 内置 mihomo")
+	prompt := strings.Index(output, "是否安装内置 mihomo？")
+	if card < 0 || prompt < card {
+		t.Fatalf("expected the package card before the installation prompt:\n%s", output)
+	}
+	if _, err := os.Stat(store.BaseDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("installation directory should not be created, stat error = %v", err)
 	}
 }
 
@@ -107,12 +112,14 @@ func TestInstallBundledMihomoBinaryDisplaysPackageSHA256(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	digest := fmt.Sprintf("%x", sha256.Sum256(compressed.Bytes()))
+	pkg := assets.MihomoPackageInfo{Name: packageName, SHA256: digest}
 	output := captureStdout(t, func() {
-		if _, err := installBundledMihomoBinary(baseDir, false); err != nil {
+		if _, err := installBundledMihomoBinary(baseDir, pkg, false); err != nil {
 			t.Fatalf("installBundledMihomoBinary() error = %v", err)
 		}
 	})
-	want := fmt.Sprintf("本地安装包 SHA-256: %x  %s", sha256.Sum256(compressed.Bytes()), packageName)
+	want := fmt.Sprintf("本地安装包 SHA-256: %s  %s", digest, packageName)
 	if !strings.Contains(output, want) {
 		t.Fatalf("output = %q, want it to contain %q", output, want)
 	}

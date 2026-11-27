@@ -1,7 +1,10 @@
 package install
 
 import (
+	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,7 +27,7 @@ func TestSelectMapping(t *testing.T) {
 		t.Run(strings.TrimSpace(tt.input), func(t *testing.T) {
 			withInput(t, tt.input)
 
-			action, err := Select()
+			action, err := Select(context.Background(), filepath.Join(t.TempDir(), "mihomo"))
 			if err != nil {
 				t.Fatalf("Select() error = %v", err)
 			}
@@ -32,6 +35,27 @@ func TestSelectMapping(t *testing.T) {
 				t.Fatalf("action = %d, want %d", action, tt.want)
 			}
 		})
+	}
+}
+
+func TestSelectShowsInstalledMihomoVersion(t *testing.T) {
+	binaryPath := filepath.Join(t.TempDir(), "mihomo")
+	if err := os.WriteFile(binaryPath, []byte("#!/bin/sh\nprintf 'Mihomo Meta v1.19.34 linux amd64\\n'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	withInput(t, "0\n")
+	output := captureStdout(t, func() {
+		if _, err := Select(context.Background(), binaryPath); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, want := range []string{"已安装的 mihomo", binaryPath, "v1.19.34", "大小"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("menu output missing %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(output, "内置 mihomo") {
+		t.Fatalf("embedded package card belongs on the confirmation page:\n%s", output)
 	}
 }
 

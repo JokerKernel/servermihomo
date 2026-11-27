@@ -88,6 +88,7 @@ func TestSelectMainMenuUsesDefaultRegistryOrder(t *testing.T) {
 		input  string
 		wantID string
 	}{
+		{input: "\n", wantID: "install"},
 		{input: "1\n", wantID: "install"},
 		{input: "2\n", wantID: "subscription"},
 		{input: "3\n", wantID: "service"},
@@ -126,7 +127,7 @@ func TestSelectMainMenuIsGeneratedFromRegistry(t *testing.T) {
 		testFeature{id: "install", label: "安装与更新", order: 10},
 		testFeature{id: "service", label: "mihomo 服务与代理", order: 30},
 	)
-	withInput(t, "2\n")
+	withInput(t, "9\n2\n")
 
 	var action mainMenuAction
 	var err error
@@ -142,7 +143,7 @@ func TestSelectMainMenuIsGeneratedFromRegistry(t *testing.T) {
 	if strings.Contains(output, "订阅管理") {
 		t.Fatalf("output contains unregistered feature:\n%s", output)
 	}
-	if !strings.Contains(output, "输入选项 [0-2]:") {
+	if !strings.Contains(output, "无效选择，请输入 0 到 2 之间的数字。") {
 		t.Fatalf("output prompt range should follow registry size:\n%s", output)
 	}
 	for _, want := range []string{"ServerMihomo", "[版本 dev]", "[linux/"} {
@@ -170,14 +171,14 @@ func TestRunSelectedFeatureReturnSkipsCompletionAndPause(t *testing.T) {
 	if !strings.Contains(output, "已返回。") {
 		t.Fatalf("output should contain return message:\n%s", output)
 	}
-	for _, unwanted := range []string{"操作完成。", "按 Enter 返回主菜单..."} {
+	for _, unwanted := range []string{"操作完成。", "按 Enter 返回菜单……"} {
 		if strings.Contains(output, unwanted) {
 			t.Fatalf("output should not contain %q:\n%s", unwanted, output)
 		}
 	}
 }
 
-func TestRunSelectedFeatureSuccessShowsCompletionAndPause(t *testing.T) {
+func TestRunSelectedFeatureSuccessDoesNotPauseRedirectedOutput(t *testing.T) {
 	withInput(t, "\n")
 
 	var err error
@@ -187,10 +188,8 @@ func TestRunSelectedFeatureSuccessShowsCompletionAndPause(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runSelectedFeature() error = %v", err)
 	}
-	for _, want := range []string{"操作完成。", "按 Enter 返回主菜单..."} {
-		if !strings.Contains(output, want) {
-			t.Fatalf("output should contain %q:\n%s", want, output)
-		}
+	if !strings.Contains(output, "操作完成。") || strings.Contains(output, "按 Enter 返回菜单……") {
+		t.Fatalf("expected completion without a pause:\n%s", output)
 	}
 }
 

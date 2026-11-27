@@ -26,10 +26,9 @@ func (Feature) Order() int {
 }
 
 func (Feature) Run(ctx context.Context, runtime feature.Runtime) error {
-	terminal.ClearScreen()
-	terminal.MenuTitle("卸载")
+	terminal.BeforeAction("危险操作确认", "卸载 mihomo")
 	terminal.Warning("此操作将停止 mihomo 服务，并删除 /opt/mihomo 下的运行文件。")
-	confirmed, err := terminal.ConfirmNoDefault("确认继续卸载? [y/N]: ")
+	confirmed, err := terminal.ConfirmNoDefault("是否继续卸载？")
 	if err != nil {
 		return err
 	}

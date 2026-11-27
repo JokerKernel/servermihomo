@@ -4,16 +4,16 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 
 	"snailproxy/internal/app"
 	"snailproxy/internal/features"
+	"snailproxy/internal/terminal"
 )
 
 func main() {
 	if err := app.Run(context.Background(), os.Args[1:], features.Default()); err != nil {
-		fmt.Fprintf(os.Stderr, "错误: %v\n", err)
+		terminal.Error(err.Error())
 		os.Exit(1)
 	}
 }

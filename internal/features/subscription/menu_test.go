@@ -44,7 +44,7 @@ func TestSelectWithoutSubscriptionsOnlyAllowsCreateAndReturn(t *testing.T) {
 			t.Fatalf("action = %d, want ActionReturn", action)
 		}
 	})
-	if !strings.Contains(output, "输入无效，请重新输入。") {
+	if !strings.Contains(output, "无效选择，请输入 0 到 1 之间的数字。") {
 		t.Fatalf("output should reject unavailable existing-subscription actions:\n%s", output)
 	}
 }

@@ -14,7 +14,7 @@ const (
 )
 
 func Select() (Action, error) {
-	return terminal.Select("mihomo 服务与代理", "[0-5]", []terminal.MenuOption[Action]{
+	return terminal.Select("mihomo 服务与代理", 0, []terminal.MenuOption[Action]{
 		{Number: 1, Label: "启动 mihomo 服务", Description: "启动已安装的 systemd 服务", Value: ActionStart},
 		{Number: 2, Label: "重启 mihomo 服务", Description: "重新加载当前配置", Value: ActionRestart},
 		{Number: 3, Label: "停止 mihomo 服务", Description: "停止代理服务", Value: ActionStop},

@@ -71,7 +71,6 @@ func (Feature) Run(ctx context.Context, runtime feature.Runtime) error {
 		}
 
 		if action == ActionReturn {
-			terminal.Info("已返回主菜单。")
 			return feature.ErrReturn
 		}
 
@@ -79,7 +78,7 @@ func (Feature) Run(ctx context.Context, runtime feature.Runtime) error {
 		if errors.Is(actionErr, errReturnToInstallMenu) {
 			continue
 		}
-		if err := pauseAfterInstallAction(actionErr); err != nil {
+		if err := terminal.ReportAction(actionErr); err != nil {
 			return err
 		}
 	}
@@ -88,29 +87,17 @@ func (Feature) Run(ctx context.Context, runtime feature.Runtime) error {
 func runInstallAction(ctx context.Context, runtime feature.Runtime, action Action) error {
 	switch action {
 	case ActionLocal:
+		terminal.BeforeAction("安装与更新", "本地安装")
 		return localInstall(runtime)
 	case ActionOnline:
+		terminal.BeforeAction("安装与更新", "在线安装 mihomo")
 		return downloadAndPrepareMihomo(ctx, runtime)
 	case ActionService:
+		terminal.BeforeAction("安装与更新", "安装/更新 systemd 服务")
 		return installMihomoService(ctx, runtime)
 	default:
 		return fmt.Errorf("未知安装操作: %d", action)
 	}
-}
-
-func pauseAfterInstallAction(actionErr error) error {
-	if actionErr != nil {
-		terminal.Error(actionErr.Error())
-	} else {
-		terminal.Success("操作完成。")
-	}
-
-	fmt.Println()
-	if err := terminal.Pause("按 Enter 返回安装与更新菜单..."); err != nil {
-		return err
-	}
-	fmt.Println()
-	return nil
 }
 
 func downloadAndPrepareMihomo(ctx context.Context, runtime feature.Runtime) error {

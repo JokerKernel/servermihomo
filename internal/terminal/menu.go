@@ -2,6 +2,8 @@ package terminal
 
 import (
 	"bufio"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,99 +25,101 @@ type Terminal interface {
 
 type stdTerminal struct{}
 
-var stdinReader = bufio.NewReader(os.Stdin)
+var ErrBack = errors.New("返回菜单")
+
+var (
+	input       io.Reader = os.Stdin
+	stdinReader           = bufio.NewReader(input)
+)
 
 func Default() Terminal {
 	return stdTerminal{}
 }
 
 func SetInput(reader io.Reader) func() {
-	originalReader := stdinReader
-	stdinReader = bufio.NewReader(reader)
+	previousInput, previousReader := input, stdinReader
+	input, stdinReader = reader, bufio.NewReader(reader)
 	return func() {
-		stdinReader = originalReader
+		input, stdinReader = previousInput, previousReader
 	}
 }
 
-func Select[T any](title string, promptRange string, options []MenuOption[T]) (T, error) {
+func Select[T any](title string, defaultChoice int, options []MenuOption[T], content ...func()) (T, error) {
 	return selectMenu(func() {
-		printMenuHeading(title)
-	}, promptRange, options)
+		MenuTitle(strings.Split(title, "›")...)
+		for _, printContent := range content {
+			printContent()
+		}
+	}, defaultChoice, options)
 }
 
-func SelectHome[T any](buildVersion string, platform string, promptRange string, options []MenuOption[T]) (T, error) {
+func SelectHome[T any](buildVersion, platform string, options []MenuOption[T]) (T, error) {
+	defaultChoice := 0
+	for _, option := range options {
+		if option.Number == 1 {
+			defaultChoice = 1
+			break
+		}
+	}
 	return selectMenu(func() {
 		HomeTitle(buildVersion, platform)
-	}, promptRange, options)
+	}, defaultChoice, options)
 }
 
-func selectMenu[T any](printHeading func(), promptRange string, options []MenuOption[T]) (T, error) {
+func selectMenu[T any](printHeading func(), defaultChoice int, options []MenuOption[T]) (T, error) {
 	var zero T
 	if len(options) == 0 {
 		return zero, fmt.Errorf("菜单选项不能为空")
 	}
-
 	actions := make(map[int]T, len(options))
+	minChoice, maxChoice := options[0].Number, options[0].Number
+	ClearScreen()
+	printHeading()
 	for _, option := range options {
 		actions[option.Number] = option.Value
+		minChoice = min(minChoice, option.Number)
+		maxChoice = max(maxChoice, option.Number)
+		printMenuOption(option.Number, option.Label, option.Description)
 	}
 
-	ClearScreen()
+	prompt := "❯ 请选择："
+	if _, ok := actions[defaultChoice]; ok {
+		prompt = fmt.Sprintf("❯ 请选择 [%d]：", defaultChoice)
+	}
+	fmt.Println()
+	invalidShown := false
 	for {
-		printHeading()
-		for _, option := range options {
-			key := strconv.Itoa(option.Number)
-			if option.Number == 0 {
-				key = "0/q"
-				PrintMenuExit(key, option.Label)
-				continue
-			}
-			PrintMenuOption(key, option.Label, option.Description)
-		}
-		fmt.Println()
-		value, err := Ask(fmt.Sprintf("输入选项 %s: ", promptRange))
+		fmt.Print(paint(blue, prompt))
+		value, pasted, err := readChoice()
 		if err != nil {
-			return zero, fmt.Errorf("读取用户输入失败: %w", err)
+			return zero, err
+		}
+		number, parseErr := strconv.Atoi(value)
+		switch {
+		case value == "":
+			number, parseErr = defaultChoice, nil
+		case strings.EqualFold(value, "q"), strings.EqualFold(value, "exit"):
+			number, parseErr = 0, nil
+		}
+		if action, ok := actions[number]; parseErr == nil && ok {
+			return action, nil
 		}
 
-		if value == "" {
-			Warning("输入不能为空，请输入菜单编号。")
-			fmt.Println()
-			continue
+		eraseChoiceRetry()
+		if pasted {
+			Warning("检测到粘贴了多行内容，已忽略多余输入。")
+			invalidShown = true
+		} else if value != "" && !invalidShown {
+			Warning(fmt.Sprintf("无效选择，请输入 %d 到 %d 之间的数字。", minChoice, maxChoice))
+			invalidShown = true
 		}
-		if isReturnChoice(value) {
-			if action, ok := actions[0]; ok {
-				return action, nil
-			}
-		}
-
-		number, err := strconv.Atoi(value)
-		if err == nil {
-			if action, ok := actions[number]; ok {
-				return action, nil
-			}
-		}
-		Warning("输入无效，请重新输入。")
-		fmt.Println()
-	}
-}
-
-func isReturnChoice(value string) bool {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "q", "exit":
-		return true
-	default:
-		return false
 	}
 }
 
 func Ask(prompt string) (string, error) {
-	fmt.Print(paint(bold+cyan, "❯ ") + paint(bold, prompt))
-	line, err := ReadLine()
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(line), nil
+	fmt.Print(paint(blue, prompt))
+	value, _, err := readChoice()
+	return value, err
 }
 
 func ConfirmNoDefault(prompt string) (bool, error) {
@@ -123,24 +127,40 @@ func ConfirmNoDefault(prompt string) (bool, error) {
 }
 
 func (stdTerminal) ConfirmNoDefault(prompt string) (bool, error) {
-	answer, err := Ask(prompt)
-	if err != nil {
-		return false, fmt.Errorf("读取用户输入失败: %w", err)
+	fmt.Println(strings.TrimSpace(prompt))
+	invalidShown := false
+	for {
+		fmt.Print(paint(boldYellow, "确认操作？[Y/1=确认，Q/0=返回]： "))
+		value, pasted, err := readChoice()
+		if err != nil {
+			return false, err
+		}
+		switch strings.ToLower(value) {
+		case "1", "y", "yes":
+			return true, nil
+		case "0", "q":
+			return false, ErrBack
+		case "", "n", "no":
+			return false, nil
+		}
+		eraseChoiceRetry()
+		if pasted {
+			Warning("检测到粘贴了多行内容，已忽略多余输入。")
+			invalidShown = true
+		} else if !invalidShown {
+			Warning("输入无效，请输入 yes/y 或 1 确认，或输入 q/0 返回当前菜单。")
+			invalidShown = true
+		}
 	}
-
-	answer = strings.ToLower(answer)
-	return answer == "y" || answer == "yes", nil
 }
 
-func Pause(prompt string) error {
-	if strings.TrimSpace(prompt) == "" {
-		prompt = "按 Enter 继续..."
+func readChoice() (string, bool, error) {
+	line, err := ReadLine()
+	if err != nil && len(line) == 0 {
+		return "", false, err
 	}
-	fmt.Print(paint(dim, prompt))
-	if _, err := ReadLine(); err != nil {
-		return fmt.Errorf("读取用户输入失败: %w", err)
-	}
-	return nil
+	pasted := discardBufferedInput()
+	return strings.TrimSpace(line), pasted, nil
 }
 
 func ReadLine() (string, error) {
@@ -151,128 +171,63 @@ func (stdTerminal) ReadLine() (string, error) {
 	return stdinReader.ReadString('\n')
 }
 
-func ClearScreen() {
-	if !terminalOutput() || strings.EqualFold(os.Getenv("TERM"), "dumb") {
-		return
-	}
-	fmt.Print("\033[2J\033[H\033[3J")
-}
-
-func printMenuHeading(title string) {
-	lines := strings.Split(strings.TrimSpace(title), "\n")
-	path := make([]string, 0, 2)
-	if len(lines) > 0 {
-		for _, part := range strings.Split(strings.TrimSuffix(strings.TrimSpace(lines[0]), ":"), "›") {
-			if part = strings.TrimSpace(part); part != "" {
-				path = append(path, part)
-			}
-		}
-	}
-	MenuTitle(path...)
-	for _, line := range lines[1:] {
-		fmt.Println(paint(dim, line))
-	}
-	if len(lines) > 1 {
-		fmt.Println()
-	}
-}
-
-const (
-	reset  = "\033[0m"
-	bold   = "\033[1m"
-	dim    = "\033[2m"
-	cyan   = "\033[36m"
-	blue   = "\033[34m"
-	green  = "\033[32m"
-	yellow = "\033[33m"
-	red    = "\033[31m"
-)
-
-func HomeTitle(buildVersion string, platform string) {
-	buildVersion = strings.TrimSpace(buildVersion)
-	if buildVersion == "" {
-		buildVersion = "dev"
-	}
-	platform = strings.TrimSpace(platform)
-
-	fmt.Println(paint(cyan, "╭─") + " " + paint(bold+cyan, "ServerMihomo"))
-	fmt.Print(paint(cyan, "│") + " " + paint(dim, "mihomo 安装与配置工具") + "  " + Badge("版本 "+buildVersion, true))
-	if platform != "" {
-		fmt.Print(" " + Badge(platform, true))
-	}
-	fmt.Println()
-	fmt.Println(paint(cyan, "╰"+strings.Repeat("─", 52)))
-	fmt.Println()
-}
-
-func MenuTitle(parts ...string) {
-	clean := make([]string, 0, len(parts)+1)
-	clean = append(clean, "ServerMihomo")
-	for _, part := range parts {
-		if part = strings.TrimSpace(part); part != "" && part != "主菜单" {
-			clean = append(clean, part)
-		}
-	}
-	title := strings.Join(clean, "  ›  ")
-	fmt.Println(paint(cyan, "╭─") + " " + paint(bold+cyan, title))
-	fmt.Println(paint(cyan, "╰"+strings.Repeat("─", 52)))
-	fmt.Println()
-}
-
-func PrintMenuOption(key, label, description string) {
-	fmt.Printf("  %s %s", paint(bold+blue, key), label)
-	if description = strings.TrimSpace(description); description != "" {
-		fmt.Print(paint(dim, " — "+description))
-	}
-	fmt.Println()
-}
-
-func PrintMenuExit(key, label string) {
-	fmt.Printf("  %s %s\n", paint(bold+yellow, key), paint(dim, label))
-}
-
-func Badge(text string, positive bool) string {
-	color := yellow
-	if positive {
-		color = green
-	}
-	return paint(color, "["+text+"]")
-}
-
-func Info(message string) {
-	fmt.Println(paint(cyan, "•") + " " + message)
-}
-
-func Success(message string) {
-	fmt.Println(paint(green, "✓") + " " + message)
-}
-
-func Warning(message string) {
-	fmt.Println(paint(yellow, "!") + " " + message)
-}
-
-func Error(message string) {
-	fmt.Println(paint(red, "✗") + " " + message)
-}
-
-func paint(style, text string) string {
-	if !colorEnabled() {
-		return text
-	}
-	return style + text + reset
-}
-
-func colorEnabled() bool {
-	if _, disabled := os.LookupEnv("NO_COLOR"); disabled || strings.EqualFold(os.Getenv("TERM"), "dumb") {
+func Interactive(stream any) bool {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("TERM")), "dumb") {
 		return false
 	}
-	if forced := os.Getenv("CLICOLOR_FORCE"); forced != "" && forced != "0" {
-		return true
+	file, ok := stream.(*os.File)
+	if !ok {
+		return false
 	}
-	return terminalOutput()
+	info, err := file.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
-func terminalOutput() bool {
-	info, err := os.Stdout.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+func interactiveUI() bool {
+	return Interactive(os.Stdout) && Interactive(input)
+}
+
+func discardBufferedInput() bool {
+	if !interactiveUI() || stdinReader.Buffered() == 0 {
+		return false
+	}
+	_, _ = stdinReader.Discard(stdinReader.Buffered())
+	return true
+}
+
+func ClearScreen() {
+	if interactiveUI() {
+		fmt.Print("\033[H\033[2J\033[3J")
+	}
+}
+
+func eraseChoiceRetry() {
+	if interactiveUI() {
+		fmt.Print("\033[1A\r\033[2K")
+	}
+}
+
+func BeforeAction(parts ...string) {
+	ClearScreen()
+	MenuTitle(parts...)
+}
+
+func ReportAction(err error) error {
+	if errors.Is(err, ErrBack) {
+		return nil
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
+		return err
+	}
+	if err != nil {
+		Error(err.Error())
+	} else {
+		Success("操作完成。")
+	}
+	if interactiveUI() {
+		fmt.Print("\n按 Enter 返回菜单……")
+		_, _, err := readChoice()
+		return err
+	}
+	return nil
 }

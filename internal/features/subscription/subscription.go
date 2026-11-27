@@ -2,6 +2,7 @@ package subscription
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,15 +44,14 @@ func (Feature) Run(ctx context.Context, runtime feature.Runtime) error {
 		}
 
 		if action == ActionReturn {
-			terminal.Info("已返回主菜单。")
 			return feature.ErrReturn
 		}
 
 		completed, err := runSubscriptionAction(ctx, runtime, store, subscriptions, action)
-		if !completed && err == nil {
+		if (!completed && err == nil) || errors.Is(err, errReturnToSubscriptionMenu) {
 			continue
 		}
-		if err := pauseAfterSubscriptionAction(err); err != nil {
+		if err := terminal.ReportAction(err); err != nil {
 			return err
 		}
 	}
@@ -60,18 +60,21 @@ func (Feature) Run(ctx context.Context, runtime feature.Runtime) error {
 func runSubscriptionAction(ctx context.Context, runtime feature.Runtime, store mihomo.Store, subscriptions []mihomo.Subscription, action Action) (bool, error) {
 	switch action {
 	case ActionCreate:
+		terminal.BeforeAction("订阅管理", "新增订阅")
 		return true, downloadNewSubscription(ctx, store, subscriptions)
 	case ActionUpdate:
 		index, ok, err := selectSubscriptionTarget("更新", subscriptions)
 		if err != nil || !ok {
 			return false, err
 		}
+		terminal.BeforeAction("订阅管理", "更新订阅")
 		return true, updateExistingSubscription(ctx, store, subscriptions, index)
 	case ActionModify:
 		index, ok, err := selectSubscriptionTarget("修改", subscriptions)
 		if err != nil || !ok {
 			return false, err
 		}
+		terminal.BeforeAction("订阅管理", "修改订阅")
 		return true, modifyExistingSubscription(ctx, store, subscriptions, index)
 	case ActionDelete:
 		index, ok, err := selectSubscriptionTarget("删除", subscriptions)
@@ -84,25 +87,11 @@ func runSubscriptionAction(ctx context.Context, runtime feature.Runtime, store m
 		if err != nil || !ok {
 			return false, err
 		}
+		terminal.BeforeAction("订阅管理", "应用订阅")
 		return true, applyExistingSubscription(ctx, runtime, store, subscriptions, index)
 	default:
 		return true, fmt.Errorf("未知订阅操作: %d", action)
 	}
-}
-
-func pauseAfterSubscriptionAction(actionErr error) error {
-	if actionErr != nil {
-		terminal.Error(actionErr.Error())
-	} else {
-		terminal.Success("操作完成。")
-	}
-
-	fmt.Println()
-	if err := terminal.Pause("按 Enter 返回订阅管理菜单..."); err != nil {
-		return err
-	}
-	fmt.Println()
-	return nil
 }
 
 func loadSubscriptionStore(runtime feature.Runtime) (mihomo.Store, []mihomo.Subscription, error) {
@@ -129,7 +118,6 @@ func selectSubscriptionTarget(actionName string, subscriptions []mihomo.Subscrip
 		return -1, false, err
 	}
 	if index < 0 {
-		fmt.Println("已返回。")
 		return -1, false, nil
 	}
 	return index, true, nil
@@ -145,12 +133,11 @@ func downloadNewSubscription(ctx context.Context, store mihomo.Store, subscripti
 	if err != nil {
 		return err
 	}
-	if err := mihomo.DownloadSubscription(ctx, subscriptionURL, store.ProfilePath(fileName)); err != nil {
-		return err
-	}
-
 	name, err := PromptSubscriptionName(mihomo.DefaultSubscriptionName(subscriptionURL, fileName))
 	if err != nil {
+		return err
+	}
+	if err := mihomo.DownloadSubscription(ctx, subscriptionURL, store.ProfilePath(fileName)); err != nil {
 		return err
 	}
 
@@ -181,13 +168,12 @@ func updateExistingSubscription(ctx context.Context, store mihomo.Store, subscri
 		return fmt.Errorf("订阅 %s 缺少实际文件名", subscription.Name)
 	}
 
-	fmt.Printf("正在更新订阅: %s（%s）\n", subscription.Name, subscription.File)
-	if err := mihomo.DownloadSubscription(ctx, subscription.URL, store.ProfilePath(subscription.File)); err != nil {
-		return err
-	}
-
 	name, err := PromptSubscriptionName(subscription.Name)
 	if err != nil {
+		return err
+	}
+	fmt.Printf("正在更新订阅: %s（%s）\n", subscription.Name, subscription.File)
+	if err := mihomo.DownloadSubscription(ctx, subscription.URL, store.ProfilePath(subscription.File)); err != nil {
 		return err
 	}
 	subscription.Name = name
@@ -259,8 +245,7 @@ func deleteExistingSubscription(store mihomo.Store, subscriptions []mihomo.Subsc
 		return err
 	}
 	if !confirmed {
-		fmt.Println("已取消删除。")
-		return nil
+		return errReturnToSubscriptionMenu
 	}
 
 	file := strings.TrimSpace(subscription.File)

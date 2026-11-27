@@ -11,49 +11,57 @@ TEMP_DIR=""
 STAGED_FILE=""
 
 COLOR_ENABLED=0
-if [ -z "${NO_COLOR+x}" ] && [ "${TERM:-}" != "dumb" ]; then
-	if [ -n "${CLICOLOR_FORCE:-}" ] && [ "${CLICOLOR_FORCE}" != "0" ]; then
-		COLOR_ENABLED=1
-	elif [ -t 1 ]; then
-		COLOR_ENABLED=1
-	fi
-fi
+COLOR_MODE="$(printf '%s' "${SERVERMIHOMO_COLOR:-auto}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')"
+case "$COLOR_MODE" in
+	always|1|true|yes) COLOR_ENABLED=1 ;;
+	never|0|false|no) ;;
+	*)
+		if [ -z "${NO_COLOR+x}" ] && [ "${TERM:-}" != "dumb" ]; then
+			if [ -t 1 ] || { [ -n "${CLICOLOR_FORCE:-}" ] && [ "${CLICOLOR_FORCE}" != "0" ]; }; then
+				COLOR_ENABLED=1
+			fi
+		fi
+		;;
+esac
 
 if [ "$COLOR_ENABLED" -eq 1 ]; then
 	COLOR_RESET='\033[0m'
-	COLOR_CYAN='\033[36m'
-	COLOR_BOLD_CYAN='\033[1;36m'
+	COLOR_ORANGE='\033[38;5;208m'
+	COLOR_BOLD_ORANGE='\033[1;38;5;208m'
+	COLOR_BLUE='\033[34m'
 	COLOR_GREEN='\033[32m'
 	COLOR_YELLOW='\033[33m'
 	COLOR_RED='\033[31m'
 else
 	COLOR_RESET=''
-	COLOR_CYAN=''
-	COLOR_BOLD_CYAN=''
+	COLOR_ORANGE=''
+	COLOR_BOLD_ORANGE=''
+	COLOR_BLUE=''
 	COLOR_GREEN=''
 	COLOR_YELLOW=''
 	COLOR_RED=''
 fi
 
 ui_title() {
-	printf '%b%s%b %b%s%b\n' "$COLOR_CYAN" '╭─' "$COLOR_RESET" "$COLOR_BOLD_CYAN" "ServerMihomo  ›  $1" "$COLOR_RESET"
-	printf '%b%s%b\n\n' "$COLOR_CYAN" '╰────────────────────────────────────────────────────' "$COLOR_RESET"
+	printf '%b%s%b\n' "$COLOR_BOLD_ORANGE" '╭─ ServerMihomo' "$COLOR_RESET"
+	printf '%b%s%b\n' "$COLOR_ORANGE" "│ $1" "$COLOR_RESET"
+	printf '%b%s%b\n\n' "$COLOR_BOLD_ORANGE" '╰──────────────────────────────────────────────' "$COLOR_RESET"
 }
 
 info() {
-	printf '%b%s%b %s\n' "$COLOR_CYAN" '[INFO]' "$COLOR_RESET" "$*"
+	printf '%b%s%b %s\n' "$COLOR_BLUE" '[信息]' "$COLOR_RESET" "$*"
 }
 
 success() {
-	printf '%b%s%b %s\n' "$COLOR_GREEN" '[ OK ]' "$COLOR_RESET" "$*"
+	printf '%b%s%b %s\n' "$COLOR_GREEN" '✓' "$COLOR_RESET" "$*"
 }
 
 warn() {
-	printf '%b%s%b %s\n' "$COLOR_YELLOW" '[WARN]' "$COLOR_RESET" "$*"
+	printf '%b%s%b %s\n' "$COLOR_YELLOW" '[警告]' "$COLOR_RESET" "$*"
 }
 
 fail() {
-	printf '%b%s%b %s\n' "$COLOR_RED" '[ERROR]' "$COLOR_RESET" "$*" >&2
+	printf '%b%s%b %s\n' "$COLOR_RED" '[错误]' "$COLOR_RESET" "$*" >&2
 	exit 1
 }
 
@@ -129,10 +137,10 @@ if [ "$MODE" = "uninstall" ]; then
 	warn "此操作只删除 ServerMihomo 管理程序本身"
 	info "程序文件：${TARGET}"
 	info "将保留 mihomo 内核、systemd 服务、订阅、配置和代理环境"
-	printf '确认删除管理程序? [y/N]: '
+	printf '%b%s%b' "$COLOR_YELLOW" '确认删除管理程序？[Y/1=确认，Q/0=返回，回车=取消]： ' "$COLOR_RESET"
 	IFS= read -r CONFIRM || CONFIRM=""
 	case "$CONFIRM" in
-		y|Y|yes|YES|Yes) ;;
+		y|Y|[yY][eE][sS]|1) ;;
 		*) info "已取消卸载管理程序"; exit 0 ;;
 	esac
 	rm -f "$TARGET"

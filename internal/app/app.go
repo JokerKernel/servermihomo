@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"runtime"
 	"strings"
 
@@ -58,6 +59,9 @@ func Run(ctx context.Context, args []string, registry feature.Registry) error {
 	runtimeEnv := appRuntime{}
 	for {
 		action, err := selectMainMenu(registry)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -67,27 +71,20 @@ func Run(ctx context.Context, args []string, registry feature.Registry) error {
 		}
 
 		if err := runSelectedFeature(ctx, runtimeEnv, action.feature); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
 			return err
 		}
 	}
 }
 
 func runSelectedFeature(ctx context.Context, runtimeEnv feature.Runtime, selected feature.Feature) error {
-	if err := selected.Run(ctx, runtimeEnv); err != nil {
-		if errors.Is(err, feature.ErrReturn) {
-			return nil
-		}
-		terminal.Error(err.Error())
-	} else {
-		terminal.Success("操作完成。")
+	err := selected.Run(ctx, runtimeEnv)
+	if errors.Is(err, feature.ErrReturn) {
+		return nil
 	}
-
-	fmt.Println()
-	if err := terminal.Pause("按 Enter 返回主菜单..."); err != nil {
-		return err
-	}
-	fmt.Println()
-	return nil
+	return terminal.ReportAction(err)
 }
 
 func selectMainMenu(registry feature.Registry) (mainMenuAction, error) {
@@ -111,14 +108,7 @@ func selectMainMenu(registry feature.Registry) (mainMenuAction, error) {
 		Value:  mainMenuAction{exit: true},
 	})
 
-	return terminal.SelectHome(version.Version, "linux/"+runtime.GOARCH, mainMenuPromptRange(len(features)), options)
-}
-
-func mainMenuPromptRange(featureCount int) string {
-	if featureCount == 0 {
-		return "[0]"
-	}
-	return fmt.Sprintf("[0-%d]", featureCount)
+	return terminal.SelectHome(version.Version, "linux/"+runtime.GOARCH, options)
 }
 
 func handleVersionArg(args []string) bool {

@@ -73,7 +73,7 @@ func TestLocalInstallDefaultsToKeepingExistingInstallation(t *testing.T) {
 			t.Fatalf("runInstallAction() error = %v, want errReturnToInstallMenu", err)
 		}
 	})
-	for _, want := range []string{binaryPath, "是否覆盖安装? [y/N]", "已取消本地安装"} {
+	for _, want := range []string{binaryPath, "是否覆盖安装？", "已取消本地安装"} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("output = %q, want it to contain %q", output, want)
 		}

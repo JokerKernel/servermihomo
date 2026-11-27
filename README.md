@@ -86,7 +86,7 @@ sh scripts/build.sh
 如果只需要构建 Linux 二进制、跳过资源下载，运行：
 
 ```bash
-sh scripts/build-only.sh
+sh scripts/build.sh --only
 ```
 
 ---
